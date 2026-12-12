@@ -1,8 +1,29 @@
+"""Support agent entry point.
+
+LangChain create_agent (LangGraph under the hood) with Gemini Flash-Lite.
+Tools:
+- check_system_status: mocked platform incident check
+- search_docs        : hybrid retrieval (vector + BM25, RRF) over the docs
+                       chunks, returns passages tagged with their source id
+The system prompt enforces grounded answers: docs only, cite sources.
+Conversation memory: LangGraph checkpointer (InMemorySaver, RAM only),
+one thread_id per conversation.
+
+CLI:
+- python -m app.agent "question"  -> single question
+- python -m app.agent             -> interactive chat, same thread, "exit" to quit
+"""
 import os
+import sys
+import uuid
+
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.checkpoint.memory import InMemorySaver
+
+from app.retrieval.search import hybrid_search
 
 load_dotenv()
 
@@ -14,21 +35,60 @@ def check_system_status() -> str:
     return "Aucun incident en cours. Tous les services fonctionnent normalement."
 
 
+@tool
+def search_docs(question: str) -> str:
+    """Search the product documentation and return the most relevant passages.
+    Use this tool for any question about how the product works,
+    its features, setup or configuration."""
+    results = hybrid_search(question, k=5)
+    if not results:
+        return "No relevant documentation found."
+    return "\n\n---\n\n".join(
+        f"[source: {cid}]\n{content}" for cid, content, _score in results
+    )
+
+
+SYSTEM_PROMPT = """Tu es un agent de support client.
+- Pour toute question sur le fonctionnement du produit, utilise search_docs
+  et réponds uniquement à partir des passages trouvés.
+- Si les passages ne contiennent pas la réponse, dis-le clairement au lieu d'inventer.
+- Cite les sources utilisées à la fin de ta réponse.
+- Pour un problème technique, vérifie d'abord l'état du système avec check_system_status.
+- Réponds dans la langue de l'utilisateur."""
+
 llm = ChatGoogleGenerativeAI(
     model="gemini-flash-lite-latest",
     google_api_key=os.getenv("GEMINI_API_KEY"),
     max_retries=3,
 )
 
+checkpointer = InMemorySaver()
+
 agent = create_agent(
     model=llm,
-    tools=[check_system_status],
-    system_prompt="Tu es un agent de support client. Vérifie toujours l'état du système avant de proposer un dépannage.",
+    tools=[check_system_status, search_docs],
+    system_prompt=SYSTEM_PROMPT,
+    checkpointer=checkpointer,
 )
 
-result = agent.invoke(
-    {"messages": [("user", "Mon tableau de bord ne charge plus, il y a un problème chez vous ?")]}
-)
 
-for message in result["messages"]:
-    message.pretty_print()
+def ask(question: str, thread_id: str) -> str:
+    config = {"configurable": {"thread_id": thread_id}}
+    result = agent.invoke({"messages": [("user", question)]}, config)
+    return result["messages"][-1].text
+
+
+if __name__ == "__main__":
+    thread_id = str(uuid.uuid4())
+
+    if len(sys.argv) > 1:
+        print(ask(" ".join(sys.argv[1:]), thread_id))
+        sys.exit(0)
+
+    print(f"Conversation {thread_id[:8]} (type 'exit' to quit)\n")
+    while True:
+        question = input("You: ").strip()
+        if question.lower() in {"exit", "quit"}:
+            break
+        if question:
+            print(f"\nAgent: {ask(question, thread_id)}\n")
