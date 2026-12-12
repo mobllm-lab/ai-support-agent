@@ -66,3 +66,34 @@ flowchart LR
 | Evaluation & observability | RAGAS, LLM-as-judge, Langfuse |
 | Backend / frontend | FastAPI, Next.js (Vercel) |
 | Infra | Podman + compose (Docker-compatible), GitHub Actions |
+
+
+## Improvement backlog
+
+### Security
+- [ ] Rotate the Postgres password (leaked in docker-compose.yml git history), update .env, then the DB or recreate the volume and re-embed
+- [ ] Guardrails: prompt injection, input/output filtering
+
+### Ingestion & chunking
+- [ ] Exclude navigation sections ("Related" link lists) in chunk.py, then re-embed
+- [ ] Better handling of oversized table chunks
+- [ ] Re-evaluate excluding the changelog
+
+### Retrieval
+- [ ] Stopword handling: Python query cleaning now, evaluate a stopword-filtering tokenizer in the ParadeDB BM25 index
+- [ ] Query rewriting / transformation (LLM rewrite, multi-query / RAG-Fusion, HyDE)
+- [ ] RRF tuning (weights, rrf_k, number of candidates); evaluate SQL-side fusion
+- [ ] HNSW index on embeddings when the corpus grows (ANN speed vs recall)
+- [ ] Compare multilingual-e5-small with EmbeddingGemma
+
+### Evaluation
+- [ ] Eval set: questions with expected chunks (exact-wording and paraphrased cases)
+- [ ] Metrics: recall@k, MRR, per mode (vector / keyword / hybrid)
+
+### Multilingual
+- [ ] Detect the query language; translate the query for BM25 only, keep the original for the multilingual embeddings; answer in the user's language
+- [ ] Product-term glossary to protect feature names during translation
+
+### Agent
+- [ ] Cite page URLs instead of internal chunk ids (return the url column from search)
+- [ ] Print only the final answer text; keep the full message trace behind a debug flag
