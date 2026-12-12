@@ -65,7 +65,7 @@ def download_pages(pages: list[dict], out_dir: Path, delay: float = 0.2) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ingest a help center via llms.txt")
-    parser.add_argument("base_url", help="e.g. https://docs.dust.tt")
+    parser.add_argument("base_url", help="e.g. https://docs.example.com")
     parser.add_argument("--out-dir", default="data/raw", help="where to save pages")
     args = parser.parse_args()
 

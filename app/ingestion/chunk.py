@@ -76,7 +76,7 @@ def chunk_page(file: Path, base_url: str) -> list[dict]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Split downloaded pages into chunks")
-    parser.add_argument("base_url", help="e.g. https://docs.dust.tt")
+    parser.add_argument("base_url", help="e.g. https://docs.example.com")
     parser.add_argument("--in-dir", default="data/raw")
     parser.add_argument("--out", default="data/chunks.jsonl")
     args = parser.parse_args()
