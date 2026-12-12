@@ -1,3 +1,11 @@
+"""
+Embedding step of the ingestion pipeline.
+Reads data/chunks.jsonl, embeds each chunk with multilingual-e5-small
+("passage:" prefix, normalized vectors) and upserts it into the chunks table.
+Also prepares the database: pgvector and pg_search extensions, chunks table,
+and the BM25 index used by keyword search.
+Run from repo root: python -m app.ingestion.embed
+"""
 import json
 import os
 
@@ -15,6 +23,7 @@ CHUNKS_FILE = "data/chunks.jsonl"
 
 CREATE_TABLE = f"""
 CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pg_search;
 CREATE TABLE IF NOT EXISTS chunks (
     id TEXT PRIMARY KEY,
     url TEXT NOT NULL,
@@ -23,6 +32,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     content TEXT NOT NULL,
     embedding vector({DIMENSIONS})
 );
+CREATE INDEX IF NOT EXISTS chunks_bm25_idx ON chunks
+USING bm25 (id, content) WITH (key_field = 'id');
 """
 
 UPSERT = """
