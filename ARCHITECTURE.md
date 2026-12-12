@@ -2,31 +2,34 @@
 
 An AI support agent that decides on its own which tool to use: search the help center, look up the customer, check for incidents, triage, or hand off to a human with a summary. The whole stack is free and runs locally; pointing it at a new company's help center only requires re-running ingestion.
 
+This document describes the **target architecture**. The project is built end to end first, then improved step by step, so each component is marked with its current status. For what runs today and how to launch it, see the [README](README.md).
+
 ```mermaid
 flowchart LR
     subgraph APP["Application"]
-        UI["Chat UI<br/><i>Next.js · Vercel</i>"]
+        UI["Chat UI<br/><i>Streamlit (now) · Next.js (later)</i>"]
         API["API backend<br/><i>FastAPI</i>"]
     end
 
     subgraph AGENT["Agent · LangGraph + LangChain"]
         LLM["Gemini (LLM)<br/><i>chooses which tool to call</i>"]
-        MEM["Memory<br/><i>conversation state</i>"]
+        MEM["Memory<br/><i>checkpointer per thread_id</i>"]
     end
 
-    subgraph MCP["MCP server · 6 tools"]
-        T1["search_knowledge_base<br/><i>hybrid RAG</i>"]
+    subgraph MCP["Tools · in-process today, MCP server later"]
+        T1["search_docs<br/><i>hybrid RAG</i>"]
         T2["get_customer_context<br/><i>plan, history</i>"]
-        T3["check_system_status<br/><i>active incidents</i>"]
+        T3["check_system_status<br/><i>active incidents (mocked)</i>"]
         T4["triage_ticket<br/><i>category, urgency</i>"]
         T5["escalate_to_human<br/><i>ticket + summary</i>"]
         T6["suggest_kb_gap<br/><i>unanswered questions</i>"]
     end
 
     subgraph DATA["Data & RAG"]
-        HF["Hugging Face<br/><i>embeddings + reranker (local)</i>"]
+        HF["Hugging Face<br/><i>e5 embeddings (local)</i>"]
+        RR["Reranker<br/><i>cross-encoder (local)</i>"]
         PG[("PostgreSQL (ParadeDB image)<br/><i>pgvector + pg_search BM25<br/>mock customers & tickets</i>")]
-        ING["Ingestion<br/><i>public help center → chunks</i>"]
+        ING["Ingestion<br/><i>llms.txt → chunks → embeddings</i>"]
     end
 
     subgraph OPS["Quality & ops"]
@@ -40,33 +43,46 @@ flowchart LR
     AGENT --> MCP
     T1 --> HF
     T1 --> PG
+    T1 -.-> RR
     T2 --> PG
     ING --> PG
     AGENT -. traces .-> LF
     GH --> RG
+
+    classDef done fill:#d4edda,stroke:#28a745,color:#155724
+    classDef planned fill:#ffffff,stroke:#999999,color:#555555,stroke-dasharray: 4 3
+    class UI,API,LLM,MEM,T1,T3,HF,PG,ING,DK done
+    class T2,T4,T5,T6,RR,LF,RG,GH planned
 ```
+
+**Legend**: green = done, dashed white = planned.
 
 ## How a request flows
 
-1. The customer writes in the chat UI; FastAPI passes the message to the LangGraph agent.
-2. Gemini reads the question and the conversation state, then picks one or more MCP tools.
-3. For documentation questions, `search_knowledge_base` runs a **hybrid search** in PostgreSQL — BM25 keyword search (ParadeDB) and vector search (pgvector) fused with Reciprocal Rank Fusion — then a Hugging Face cross-encoder reranks the top results.
-4. The agent answers with citations, or escalates to a human with a written summary when confidence is low or the customer is frustrated.
-5. Langfuse records every step; RAGAS scores answer quality, and GitHub Actions runs the eval suite on every commit.
+1. ✅ The customer writes in the chat UI; FastAPI passes the message and its `thread_id` to the LangGraph agent.
+2. ✅ Gemini reads the question and the conversation state (restored by the checkpointer from the `thread_id`), then picks one or more tools.
+3. ✅ For documentation questions, `search_docs` runs a **hybrid search** in PostgreSQL: BM25 keyword search (ParadeDB) and vector search (pgvector) fused with Reciprocal Rank Fusion.
+   🔜 A Hugging Face cross-encoder will then rerank the top results.
+4. ✅ The agent answers from the retrieved passages and cites its sources.
+   🔜 It will escalate to a human with a written summary when confidence is low or the customer is frustrated.
+5. 🔜 Langfuse will record every step; RAGAS will score answer quality, and GitHub Actions will run the eval suite on every commit.
 
 ## Tech stack
 
-| Layer | Technology |
-|---|---|
-| LLM | Gemini API (free tier) — swappable to Claude |
-| Agent orchestration | LangGraph, LangChain |
-| Tools | MCP (Model Context Protocol) |
-| Retrieval | PostgreSQL, pgvector, ParadeDB BM25, RRF fusion |
-| Embeddings & reranking | Hugging Face sentence-transformers, bge-reranker |
-| Evaluation & observability | RAGAS, LLM-as-judge, Langfuse |
-| Backend / frontend | FastAPI, Next.js (Vercel) |
-| Infra | Podman + compose (Docker-compatible), GitHub Actions |
-
+| Layer | Technology | Status |
+|---|---|---|
+| LLM | Gemini API (free tier), swappable to Claude | ✅ Done |
+| Agent orchestration | LangGraph, LangChain | ✅ Done |
+| Conversation memory | LangGraph checkpointer (InMemorySaver, PostgreSQL later) | ✅ Done (RAM only) |
+| Retrieval | PostgreSQL, pgvector, ParadeDB BM25, RRF fusion | ✅ Done |
+| Embeddings | Hugging Face sentence-transformers (`multilingual-e5-small`) | ✅ Done |
+| Reranking | bge-reranker (cross-encoder) | 🔜 Planned |
+| Tools | MCP (Model Context Protocol) | 🔜 Planned (in-process tools today) |
+| Backend | FastAPI, Pydantic | ✅ Done |
+| Frontend | Streamlit (now), Next.js on Vercel (later) | ✅ Streamlit done |
+| Evaluation & observability | RAGAS, LLM-as-judge, Langfuse | 🔜 Planned |
+| Infra | Podman + compose (Docker-compatible) | ✅ Done |
+| CI | GitHub Actions | 🔜 Planned |
 
 ## Improvement backlog
 
@@ -83,6 +99,7 @@ flowchart LR
 - [ ] Stopword handling: Python query cleaning now, evaluate a stopword-filtering tokenizer in the ParadeDB BM25 index
 - [ ] Query rewriting / transformation (LLM rewrite, multi-query / RAG-Fusion, HyDE)
 - [ ] RRF tuning (weights, rrf_k, number of candidates); evaluate SQL-side fusion
+- [ ] Cross-encoder reranking of the fused results
 - [ ] HNSW index on embeddings when the corpus grows (ANN speed vs recall)
 - [ ] Compare multilingual-e5-small with EmbeddingGemma
 
@@ -97,3 +114,10 @@ flowchart LR
 ### Agent
 - [ ] Cite page URLs instead of internal chunk ids (return the url column from search)
 - [ ] Print only the final answer text; keep the full message trace behind a debug flag
+- [ ] Persistent memory: replace InMemorySaver with a PostgreSQL checkpointer
+- [ ] Remaining tools: customer context, triage, human escalation, KB gap suggestions
+- [ ] Expose the tools through an MCP server
+
+### Application
+- [ ] Next.js chat UI deployed on Vercel
+- [ ] Record a demo GIF for the README
