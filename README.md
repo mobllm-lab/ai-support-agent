@@ -11,6 +11,7 @@ An AI support agent that answers customer questions from a product's help center
 - **Agent**: LangGraph agent powered by Gemini, which decides on its own which tool to call:
   - `search_docs`: hybrid search over the documentation; the agent answers only from the retrieved passages and cites its sources
   - `check_system_status`: checks for ongoing platform incidents before troubleshooting (mocked for now)
+  - `create_ticket`: escalates to a human by opening a support ticket when the docs have no reliable answer, the user asks for a human, or the request needs an action the agent cannot perform (billing, account changes). The ticket is a stub for now: swap its body for a call to your helpdesk
 - **Conversation memory**: LangGraph checkpointer, one conversation per `thread_id`
 - **API**: FastAPI `POST /chat` endpoint (`question` + optional `thread_id` → `answer` + `thread_id`)
 - **Chat UI**: Streamlit interface calling the API
@@ -23,6 +24,7 @@ flowchart LR
     API --> AGENT["Agent<br/><i>LangGraph + Gemini</i><br/>memory per thread_id"]
     AGENT --> T1["search_docs<br/><i>hybrid search + RRF</i>"]
     AGENT --> T2["check_system_status<br/><i>incident check</i>"]
+    AGENT --> T3["create_ticket<br/><i>human escalation</i>"]
     T1 --> PG[("PostgreSQL · ParadeDB<br/><i>pgvector + BM25</i>")]
     ING["Ingestion<br/><i>llms.txt → chunks → embeddings</i>"] --> PG
 ```
@@ -82,7 +84,8 @@ app/
   ingestion/   ingest.py, chunk.py, embed.py
   retrieval/   search.py (vector, keyword, hybrid)
   ui/          chat_app.py (Streamlit)
-  agent.py     LangGraph agent and its tools
+  agent.py     LangGraph agent, its tools and system prompt
+  escalation.py  create_ticket tool (human escalation stub)
   api.py       FastAPI /chat endpoint
 experiments/   exploratory scripts
 tests/
@@ -93,7 +96,9 @@ tests/
 - [ ] Evaluation: eval set, recall@k and MRR per search mode, RAGAS answer quality
 - [ ] Security: guardrails against prompt injection, input/output filtering
 - [ ] Persistent memory with a PostgreSQL checkpointer
-- [ ] MCP server exposing the agent's tools, plus customer context, triage and human escalation tools
+- [x] Human escalation tool (`create_ticket`, stubbed ticket)
+- [ ] Connect `create_ticket` to a real helpdesk
+- [ ] MCP server exposing the agent's tools, plus customer context and triage tools
 - [ ] Reranking with a cross-encoder
 - [ ] Observability with Langfuse, CI with GitHub Actions
 - [ ] Page URLs as citations in answers
