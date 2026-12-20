@@ -24,6 +24,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.retrieval.search import hybrid_search
+from app.escalation import create_ticket
 
 load_dotenv()
 
@@ -51,9 +52,12 @@ def search_docs(question: str) -> str:
 SYSTEM_PROMPT = """Tu es un agent de support client.
 - Pour toute question sur le fonctionnement du produit, utilise search_docs
   et réponds uniquement à partir des passages trouvés.
-- Si les passages ne contiennent pas la réponse, dis-le clairement au lieu d'inventer.
 - Cite les sources utilisées à la fin de ta réponse.
 - Pour un problème technique, vérifie d'abord l'état du système avec check_system_status.
+- Escalade vers un humain avec create_ticket, sans inventer de réponse, si :
+  les passages ne contiennent pas la réponse, l'utilisateur demande un humain,
+  ou la demande exige une action que tu ne peux pas faire (facturation, compte).
+- Après une escalade, donne le numéro de ticket à l'utilisateur.
 - Réponds dans la langue de l'utilisateur."""
 
 llm = ChatGoogleGenerativeAI(
@@ -66,7 +70,7 @@ checkpointer = InMemorySaver()
 
 agent = create_agent(
     model=llm,
-    tools=[check_system_status, search_docs],
+    tools=[check_system_status, search_docs, create_ticket],
     system_prompt=SYSTEM_PROMPT,
     checkpointer=checkpointer,
 )
