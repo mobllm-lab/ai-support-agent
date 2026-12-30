@@ -7,7 +7,7 @@ This document describes the **target architecture**. The project is built end to
 ```mermaid
 flowchart LR
     subgraph APP["Application"]
-        UI["Chat UI<br/><i>Streamlit (now) · Next.js (later)</i>"]
+        UI["Web console<br/><i>Next.js · Playground chat</i>"]
         API["API backend<br/><i>FastAPI</i>"]
     end
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ## How a request flows
 
-1. ✅ The customer writes in the chat UI; FastAPI passes the message and its `thread_id` to the LangGraph agent.
+1. ✅ The customer writes in the Playground of the Next.js console; FastAPI passes the message and its `thread_id` to the LangGraph agent.
 2. ✅ Gemini reads the question and the conversation state (restored by the checkpointer from the `thread_id`), then picks one or more tools.
 3. ✅ For documentation questions, `search_docs` runs a **hybrid search** in PostgreSQL: BM25 keyword search (ParadeDB) and vector search (pgvector) fused with Reciprocal Rank Fusion.
    🔜 A Hugging Face cross-encoder will then rerank the top results.
@@ -79,7 +79,7 @@ flowchart LR
 | Reranking | bge-reranker (cross-encoder) | 🔜 Planned |
 | Tools | MCP (Model Context Protocol) | 🔜 Planned (in-process tools today) |
 | Backend | FastAPI, Pydantic | ✅ Done |
-| Frontend | Streamlit (now), Next.js on Vercel (later) | ✅ Streamlit done |
+| Frontend | Next.js, TypeScript, Tailwind CSS, shadcn/ui (Streamlit kept as fallback) | ✅ Local console + chat done (other pages and deployment planned) |
 | Evaluation & observability | RAGAS, LLM-as-judge, Langfuse | 🔜 Planned |
 | Infra | Podman + compose (Docker-compatible) | ✅ Done |
 | CI | GitHub Actions | 🔜 Planned |
@@ -119,5 +119,11 @@ flowchart LR
 - [ ] Expose the tools through an MCP server
 
 ### Application
-- [ ] Next.js chat UI deployed on Vercel
+- [x] Next.js console with sidebar navigation and a Playground chat
+- [ ] Sources page: pick an `llms.txt`, run ingestion and follow its progress live
+- [ ] Evals page: retrieval and answer quality scores per search mode
+- [ ] Voice page: talk to the agent without typing
+- [ ] About page: architecture, stack and technical choices
+- [ ] Return CORS headers on API errors, so the UI shows the real error instead of "Failed to fetch"
+- [ ] Deploy the console (Vercel) and the API
 - [ ] Record a demo GIF for the README

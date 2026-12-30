@@ -14,13 +14,14 @@ An AI support agent that answers customer questions from a product's help center
   - `create_ticket`: escalates to a human by opening a support ticket when the docs have no reliable answer, the user asks for a human, or the request needs an action the agent cannot perform (billing, account changes). The ticket is a stub for now: swap its body for a call to your helpdesk
 - **Conversation memory**: LangGraph checkpointer, one conversation per `thread_id`
 - **API**: FastAPI `POST /chat` endpoint (`question` + optional `thread_id` → `answer` + `thread_id`)
-- **Chat UI**: Streamlit interface calling the API
+- **Web console**: Next.js app (TypeScript, Tailwind CSS, shadcn/ui) with a sidebar per feature. The **Playground** is a chat with the agent: Markdown answers with sources, memory per conversation, suggested questions and a "New chat" reset. Sources, Evals, Voice and About are placeholders for now
+- **Streamlit UI**: the first chat interface, kept as a lightweight fallback
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    UI["Chat UI<br/><i>Streamlit</i>"] --> API["API<br/><i>FastAPI</i>"]
+    UI["Web console<br/><i>Next.js</i>"] --> API["API<br/><i>FastAPI</i>"]
     API --> AGENT["Agent<br/><i>LangGraph + Gemini</i><br/>memory per thread_id"]
     AGENT --> T1["search_docs<br/><i>hybrid search + RRF</i>"]
     AGENT --> T2["check_system_status<br/><i>incident check</i>"]
@@ -39,12 +40,13 @@ The target architecture (MCP server, more tools, reranking, evals, observability
 | Agent orchestration | LangGraph, LangChain |
 | Retrieval | PostgreSQL, pgvector, ParadeDB BM25, RRF fusion |
 | Embeddings | Hugging Face sentence-transformers (`multilingual-e5-small`) |
-| Backend / UI | FastAPI, Pydantic, Streamlit |
+| Backend | FastAPI, Pydantic |
+| Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui; Streamlit as fallback |
 | Infra | Podman + compose (Docker-compatible) |
 
 ## Run it locally
 
-**Prerequisites**: Python 3.11+, Podman (or Docker), a Gemini API key.
+**Prerequisites**: Python 3.11+, Node.js 20+, Podman (or Docker), a Gemini API key.
 
 ```bash
 # 1. Install dependencies
@@ -54,7 +56,7 @@ pip install -r requirements.txt
 # 2. Configure environment variables (DB credentials, DATABASE_URL, Gemini API key)
 cp .env.example .env
 
-# 3. Start PostgreSQL (ParadeDB image)
+# 3. Start PostgreSQL (ParadeDB image); data persists in the support-pgdata volume
 podman compose up -d
 
 # 4. Ingest a help center, chunk it, then embed it
@@ -63,12 +65,18 @@ python -m app.ingestion.ingest https://docs.example.com
 python -m app.ingestion.chunk https://docs.example.com
 python -m app.ingestion.embed
 
-# 5. Start the API, then the chat UI in a second terminal
+# 5. Start the API
 uvicorn app.api:app --reload
-streamlit run app/ui/chat_app.py
+
+# 6. In a second terminal, start the web console
+cd web
+npm install
+npm run dev
 ```
 
-The API docs are at http://localhost:8000/docs and the chat UI at http://localhost:8501.
+The web console is at http://localhost:3000 and the API docs at http://localhost:8000/docs. The console calls the API at `http://localhost:8000` by default; set `NEXT_PUBLIC_API_URL` in `web/.env.local` to change it.
+
+The Streamlit fallback still works: `streamlit run app/ui/chat_app.py`, then open http://localhost:8501.
 
 You can also test retrieval and the agent from the command line:
 
@@ -83,10 +91,14 @@ python -m app.agent
 app/
   ingestion/   ingest.py, chunk.py, embed.py
   retrieval/   search.py (vector, keyword, hybrid)
-  ui/          chat_app.py (Streamlit)
+  ui/          chat_app.py (Streamlit fallback)
   agent.py     LangGraph agent, its tools and system prompt
   escalation.py  create_ticket tool (human escalation stub)
   api.py       FastAPI /chat endpoint
+web/           Next.js web console
+  src/app/         one folder per page (playground, sources, evals, voice, about)
+  src/components/  app sidebar, chat, Markdown renderer, shadcn/ui components in ui/
+  src/lib/         api.ts (typed client for /chat), utils.ts
 experiments/   exploratory scripts
 tests/
 ```
@@ -102,3 +114,6 @@ tests/
 - [ ] Reranking with a cross-encoder
 - [ ] Observability with Langfuse, CI with GitHub Actions
 - [ ] Page URLs as citations in answers
+- [x] Next.js web console with a Playground chat
+- [ ] Console pages: Sources (pick an `llms.txt`, ingest with live progress), Evals (scores per search mode), Voice (talk to the agent), About
+- [ ] Deploy the console and the API online
