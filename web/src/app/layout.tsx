@@ -43,11 +43,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <TooltipProvider>
           <SidebarProvider>
             <AppSidebar />
-            <SidebarInset>
+            <SidebarInset className="h-svh overflow-hidden">
               <header className="flex h-12 shrink-0 items-center border-b px-3">
                 <SidebarTrigger />
               </header>
-              <div className="flex flex-1 flex-col p-6">{children}</div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
+                {children}
+              </div>
             </SidebarInset>
           </SidebarProvider>
         </TooltipProvider>
